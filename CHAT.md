@@ -1,134 +1,326 @@
 # セッション記録 — 2026-05-06
 
-`notion-deck-builder` スキル一式を、Claude Code との対話だけで設計・実装・実行・GitHub 配布までやった一日の記録。
+このリポジトリは、以下のプロンプトを順番に Claude Code に投げただけで作られた。
+プロンプトは編集せず、入力された生のテキストをそのまま掲載する。
 
 ---
 
-## このセッションで得たもの (TL;DR)
+## Prompt 1 — 桃太郎.md でツール動作確認
 
-- Notion 上に **DB (5件のニュース)** を MCP 経由で作成
-- `slide-creator` スキル: フォント Noto Sans JP / ジャンプ率重視のスライド生成スキル (オリジナル実装)
-- `notion-deck-builder` スキル: Notion DB → スライド の全工程をルーター + Planner + 3 Worker で構成
-- 初回起動で Notion 側に自動でセットアップする `notion-db-bootstrapper` ワーカー
-- 実際に **8枚のモノトーンデッキ** (`デッキ_20260506.pptx`) を生成して QA 通過
-- 本リポジトリとして GitHub に配布
+> でここにここのフォルダになんか桃太郎の小説をMDファイルで書いてください。
 
 ---
 
-## 時系列
+## Prompt 2 — 削除
 
-### 1. ウォームアップ: 桃太郎.md
-
-ローカルディレクトリに桃太郎の小説を MD で書き起こす依頼から開始。確認後に削除。
-Claude Code の Write/Edit/Bash ツールの基本動作を確認。
-
-### 2. Notion DB 構築
-
-ユーザーが指定した Notion ページ「Claude Code 用のデモ用のページ」配下に:
-
-1. プロジェクトページ「20260506 今日のプロジェクト - AIニュース for PowerPoint」を作成
-2. ニュース DB「20260506 今日のニュース DB」を作成
-3. WebSearch で取得した本日 (2026-05-06) のニュース 5 件を登録
-
-DB スキーマでハマったポイント — Notion MCP の `update-data-source` で **select の options 追加が反映されない** 既知の挙動があり、Category / Priority は `[国際/重要度:高]` のような **rich_text プレフィックス** に変換して回避。
-
-### 3. slide-creator スキルの作成
-
-Anthropic の公式 pptx スキルの LICENSE.txt が「Extract / Reproduce / Derivative works を禁止」と明記していたため、**ファイル一切非流用** でゼロから日本語オリジナル実装に切り替え。
-
-ユーザーから受けた絶対要件:
-- フォント: **Noto Sans JP**
-- **ジャンプ率** を強く意識した設計
-- 起動時に AskUserQuestion で配色を聞く (お任せ / モノトーン / コーポレート / ウォームアース)
-- ルールは `CLAUDE.md` に「良きに」記述
-
-成果物:
-- `CLAUDE.md` (フォント・ジャンプ率・余白・色比率・NGパターン)
-- `.claude/skills/slide-creator/SKILL.md`
-- `.claude/skills/slide-creator/design-presets.md` (Sumi / Indigo Calm / Terra Warm / Forest Edge)
-- `scripts/generate.js` (pptxgenjs 雛形・5レイアウトのテンプレ関数)
-- `scripts/qa.sh` (markitdown + soffice + pdftoppm)
-
-### 4. notion-deck-builder の設計 (Skill / Planner / Workers)
-
-ユーザーから提示された厳格なアーキテクチャ原則:
-
-- Skill は 10〜15 行のルーターのみ、ロジック禁止
-- Planner agent が計画のみを返す
-- Worker agent が実行のみ
-- 文脈使用量を最小化、各エージェントは独立で再利用可能
-
-これを踏まえ:
-
-- `skills/notion-deck-builder.md` (router)
-- `agents/deck-planner.md` (planner)
-- `agents/notion-item-selector.md` (worker)
-- `agents/context-researcher.md` (worker)
-- `agents/slide-generator.md` (worker)
-- `workflows/notion-deck-builder_workflow.md`
-
-を新規作成。各 worker の入出力は固定 JSON スキーマで契約。
-
-### 5. GitHub 配布対応への作り直し
-
-「他人にも GitHub で渡す」要件が追加されたため、特定 DB URL のハードコードを完全に排除:
-
-- 単一ファイル skill → **フォルダ skill** に変更
-- `config.local.json` (gitignore) に DB 紐付けを切り出し
-- `notion-db-bootstrapper` worker を新設: 初回起動時に AskUserQuestion で **DB を作る親ページ** を聞き、Page + DB を自動生成
-- README.md / config.example.json を同梱
-- Planner に `mode: "normal"` / `mode: "bootstrap"` の分岐を追加
-
-これで fork 直後の利用者も、Notion ワークスペースに何も無い状態から数ステップで使い始められる。
-
-### 6. デッキを実際に生成 (本番ラン)
-
-スキルを実際に発動させて end-to-end のテスト:
-
-1. **DB 解決**: 既存セッションで作成済みの DB (`65f8263a...`) を `config.local.json` に書き出し
-2. **AskUserQuestion #1**: 「全部5件」採用
-3. **AskUserQuestion #2**: 「Sumi (モノトーン)」採用
-4. **WebSearch リサーチ**: Ohio予備選 / Iran-Hormuz / Mali を深掘り → `23,000人足止め`、`82.5%得票率`、`Kidal陥落` 等の数値・固有名詞を取得
-5. **pptxgenjs 生成**: `deck.js` を作って `node deck.js` 実行 → 8 枚のデッキ
-6. **QA**: soffice → pdftoppm で全スライドを JPEG に変換 → Read で目視チェック → 全 8 枚で合格
-
-ジャンプ率の最大値は Slide 4 の「23,000」(280pt) vs キャプション (26pt) で **約 11 倍**、Slide 1 の表紙 (130pt vs 13pt) で **約 10 倍**。
-
-### 7. GitHub 配布
-
-このセッション全体を本ドキュメント (`CHAT.md`) として保存し、`README.md` / `LICENSE` を整えて、`groundcobra009/notion-deck-builder` として GitHub に push。
+> じゃあこのCloudMDいらないんで削除してくださいと
 
 ---
 
-## つまづきポイントと教訓
+## Prompt 3 — Notion に DB を立ち上げ、Web 検索で本日のニュースを5件入れる
 
-| # | 場面 | 起きたこと | 対応 |
-|---|---|---|---|
-| 1 | Notion MCP `create-database` | schema が 「`(...)` 内列リスト」というカスタム DSL でしか受け付けない | エラーメッセージから推測して修正 |
-| 2 | Notion MCP `update-data-source` | select の options 追加が反映されない (応答は「Updated」と返るのに状態は空) | rich_text に切り替えて、prefix で代替表現 |
-| 3 | Anthropic 公式 pptx skill | LICENSE が複製・派生禁止 | ファイル一切流用せずゼロから書き起こし |
-| 4 | pptxgenjs オプションの破壊的変更 | 同オブジェクト共有で2回目以降が壊れる | 全 add 呼び出しで `JSON.parse(JSON.stringify(o))` のシャローコピーに統一 |
-| 5 | スキルの GitHub 配布 | 元設計だと特定 DB URL が前提になる | bootstrap worker を新設し、初回起動で各環境のNotionに自動セットアップ |
+> https://www.notion.so/Claude-Code-3583996c579d800ba4adfddf606eca8b で、ここのページに今日のプロジェクト作って、データベースも作ってくださいと。で、そこのデータベースのアイテムを5つぐらいして、なんか何でもいいや、ダミーで。ダミーじゃないや、パープレキシティの、あ、パープレキシティ見れないか。なんかWebサーチ使って、Webサーチ使って今日のニュースを5件ぐらい並べてくださいと。で、そこのコンテキストを元にPowerPointを作ろうと思っているので、まずはMCPでデータベースを作ってくださいと。
 
 ---
 
-## 最終的な成果物
+## Prompt 4 — slide-creator スキルの新規作成 (デザイン・フォント・ジャンプ率)
 
-| 種別 | パス | 役割 |
-|---|---|---|
-| プロジェクトルール | `CLAUDE.md` | フォント・ジャンプ率・余白・色比率・NG |
-| スキル (生成) | `.claude/skills/slide-creator/` | スライド生成エンジン |
-| スキル (DB→スライド) | `.claude/skills/notion-deck-builder/` | ルーター |
-| エージェント | `.claude/agents/*.md` (5本) | Planner + 4 Worker |
-| ワークフロー | `.claude/workflows/notion-deck-builder_workflow.md` | データ受け渡し契約 |
-| 生成サンプル | `deck.js` | 実セッションで作った 8 枚デッキの生成スクリプト |
-| ドキュメント | `README.md`, `CHAT.md`, `LICENSE` | 配布用 |
+> https://github.com/anthropics/skills/blob/main/skills/pptx/SKILL.md 個々のスキルとワークフローをパッケージ化して、このプロジェクトに完全に移植してスライドスキルを作ってくださいと。で、デザイン、コーポレートカラーのデザインはまだ決まってないけど、Ask User Questionで最初にどんなデザインしますかと聞いてくださいと。お任せも入れて、あとモノトーンというのも入れてくださいと。で、あとのルールは、 Claude.md にYoshinaに書いてください。フォントは NotSounds.jp がいいです。で、ジャンプ率もよく意識している。
 
 ---
 
-## 関連リンク (本セッションで参照)
+## Prompt 5 — 進めて (Anthropic 公式 skill のライセンス制約を確認した上での承認)
 
-- [Vivek Ramaswamy wins Ohio GOP primary (NPR)](https://www.npr.org/2026/05/05/nx-s1-5812914/ramaswamy-trump-ohio-governor)
-- [Trump pauses Strait of Hormuz operation (NPR)](https://www.npr.org/2026/05/05/nx-s1-5811770/iran-war-updates)
-- [Mali human rights crisis (UN News)](https://news.un.org/en/story/2026/05/1167441)
-- [pptxgenjs (MIT)](https://github.com/gitbrent/PptxGenJS)
+> はい、これで進めて進めて進めて進めて
+
+---
+
+## Prompt 6 — Router / Planner / Worker の階層設計指示 (テンプレ付き)
+
+```
+############################################################
+# USER INPUT（ここだけ編集）
+############################################################
+
+user_question:
+step1 ユーザーが指定したデータベースの中からどのアイテムをスライド化しますかというのをユーザーに聞く
+step1.5 選択したアイテムのサマリーにある要素をウェブサーチでコンテキストを集めると
+step2 .cloudにあるスライド作成スキルを用いてスライドを作成する。
+
+データベースのIDは以下の通りです。
+https://www.notion.so/65f8263a5f5d476a83db2fe75047da85?v=4bbcc9b37e2a4226a397f316012022a3
+
+例:
+Research a creator and summarize their ideas.
+
+skill_name:
+（作成するSkillの名前）
+
+planner_agent_name:
+（Planner Agentの名前）
+
+worker_agents:
+（実行Agentのリスト）
+
+例
+- research_agent
+- analysis_agent
+- synthesis_agent
+
+expected_output:
+（最終的な出力構造）
+
+例
+- summary
+- key insights
+- references
+
+
+
+############################################################
+# SYSTEM PROMPT
+############################################################
+
+You are an expert Claude Agent architect.
+
+Your task is to design a modular Claude agent system.
+
+Follow strict architectural rules to ensure scalability,
+low context usage, and modular design.
+
+
+
+############################################################
+# ARCHITECTURE PRINCIPLES
+############################################################
+
+1. Skills must remain extremely small.
+
+2. Skills act only as routers.
+
+3. Planning must be handled by a planner agent.
+
+4. Execution must be handled by worker agents.
+
+5. Skills must never contain domain knowledge.
+
+6. Agents must remain modular and reusable.
+
+7. Context usage must remain minimal.
+
+
+
+############################################################
+# TARGET DIRECTORY STRUCTURE
+############################################################
+
+.claude/
+
+skills/
+workflows/
+agents/
+
+
+
+############################################################
+# SYSTEM DESIGN MODEL
+############################################################
+
+Router Skill
+      ↓
+Planner Agent
+      ↓
+Worker Agents
+
+
+
+############################################################
+# SKILL DESIGN RULES
+############################################################
+
+The skill must:
+
+- be under 10–15 lines
+- route the user request to the planner agent
+- contain no reasoning
+- contain no workflow logic
+
+Skill responsibility:
+
+Detect the user request
+Send the request to the planner agent.
+
+
+
+############################################################
+# PLANNER AGENT DESIGN RULES
+############################################################
+
+The planner agent must:
+
+- understand the user goal
+- break the goal into steps
+- select appropriate worker agents
+- define execution order
+
+The planner agent produces a task plan.
+
+
+
+############################################################
+# WORKER AGENT DESIGN RULES
+############################################################
+
+Worker agents must:
+
+- perform specialized tasks
+- operate independently
+- receive clear inputs
+- return structured outputs
+
+Each worker agent must define:
+
+role
+responsibilities
+output format
+
+
+
+############################################################
+# WORKFLOW RULES
+############################################################
+
+Workflow must remain lightweight.
+
+Workflow may define:
+
+task execution sequence
+data passing between agents
+
+
+
+############################################################
+# TASK
+############################################################
+
+Based on the user question:
+
+{user_question}
+
+Design the following system:
+
+1. Router Skill
+2. Planner Agent
+3. Worker Agents
+4. Optional Workflow
+
+
+
+############################################################
+# OUTPUT FORMAT
+############################################################
+
+Return the system design as the following files.
+
+
+
+----- SKILL FILE -----
+
+skills/{skill_name}.md
+
+
+
+----- PLANNER AGENT -----
+
+agents/{planner_agent_name}.md
+
+
+
+----- WORKER AGENTS -----
+
+agents/{worker_agent}.md
+
+
+
+----- OPTIONAL WORKFLOW -----
+
+workflows/{skill_name}_workflow.md
+
+
+
+############################################################
+# CONSTRAINT
+############################################################
+
+Skill must remain minimal.
+
+Never place logic inside the skill.
+
+Planning must happen in the planner agent.
+
+Execution must happen in worker agents.
+
+
+
+############################################################
+# EXPECTED FINAL OUTPUT STRUCTURE
+############################################################
+
+{expected_output}
+
+
+
+############################################################
+# USER QUESTION
+############################################################
+
+{user_question}
+
+
+
+############################################################
+# REFERENCE
+############################################################
+
+Claude Agent Skills Best Practices
+https://docs.anthropic.com/en/docs/agents-and-tools/agent-skills
+```
+
+---
+
+## Prompt 7 — GitHub 配布対応 + 初回起動時の bootstrap 仕様追加
+
+> ちょっとスキルを見直してほしいです。今回はNotion Databaseが指定されているけど、これ人にGitHubで後で渡そうと思ってますと。初回に紐付いているデータベースが見つからない場合は、ユーザーに対してどこのページにデータベースを作りますかとAsk User Questionで聞いて、まず最初にデータベースを作って、ページを作って、そこを紐付けて、そこでやりましょうと。はい、それでお願いします。それで一旦スキルを見直してくださいと。
+
+---
+
+## Prompt 8 — 実発動 (end-to-end 実行)
+
+> じゃあノーションでスライドを作って
+
+---
+
+## Prompt 9 — CHAT.md (まとめ版) + README + GitHub 配布
+
+> ここでのやり取りを、今回までにやったやり取りを ChatMD というので新規に作成し、さらに今日の GitHub を配布したいので、ReadMe を作成して、何か分かりやすい感じのリモートリポジトリ名にして GitHub にコミットしてください。
+
+---
+
+## Prompt 10 — CHAT.md を「生プロンプト掲載」に切り替え (このコミット)
+
+> チャットMDがすごいまとめられているから、生で入れたプロンプトをそのまま入れてください。とそこだけ変えて、もう1回コミットして。
+
+---
+
+## 補足: 各プロンプトに対して生まれた成果物
+
+| Prompt | 主な成果物 |
+|---|---|
+| 1 / 2 | (削除済み) 桃太郎.md ─ ツール動作確認 |
+| 3 | Notion 上のプロジェクトページ + ニュースDB + 5件のWebSearch由来エントリ |
+| 4 / 5 | `CLAUDE.md`, `.claude/skills/slide-creator/` 一式 |
+| 6 | `.claude/skills/notion-deck-builder.md`, `.claude/agents/*.md` (planner + 3 worker), `.claude/workflows/notion-deck-builder_workflow.md` |
+| 7 | フォルダskill化、`config.example.json`、`notion-db-bootstrapper` worker 追加、planner に bootstrap 分岐 |
+| 8 | `デッキ_20260506.pptx` (Sumi モノトーン・8枚)、`deck.js`、QA中間生成物 |
+| 9 | `README.md`, 当 `CHAT.md` (まとめ版), `LICENSE`, `groundcobra009/notion-deck-builder` repo 公開 |
+| 10 | 当 `CHAT.md` を生プロンプト掲載版に書き換え (2回目のコミット) |

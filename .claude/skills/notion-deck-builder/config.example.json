@@ -1,0 +1,10 @@
+{
+  "$comment": "このファイルは雛形です。初回起動時に notion-db-bootstrapper が config.local.json を生成します。手で作る場合は下記フィールドを埋めてください。",
+  "db_url": "https://www.notion.so/<DATABASE_ID>",
+  "db_id": "<DATABASE_ID(ハイフンなし32文字)>",
+  "data_source_id": "<NotionMCPで使うdata_source_id>",
+  "project_page_id": "<このDBが属するプロジェクトページID>",
+  "schema_version": 1,
+  "created_at": "ISO-8601",
+  "created_by": "notion-db-bootstrapper"
+}

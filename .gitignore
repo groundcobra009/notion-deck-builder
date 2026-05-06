@@ -1,0 +1,28 @@
+# notion-deck-builder: 環境固有の紐付け情報 (各環境で初回起動時に生成)
+.claude/skills/notion-deck-builder/config.local.json
+
+# Claude Code: ユーザー固有の権限設定
+.claude/settings.local.json
+
+# 出力された .pptx (デッキは各自生成)
+*.pptx
+
+# slide-creator: 中間生成物
+.tmp/
+*.pdf
+slide-*.jpg
+
+# Node
+node_modules/
+
+# Python
+__pycache__/
+*.pyc
+
+# OS
+.DS_Store
+Thumbs.db
+
+# エディタ
+.vscode/
+.idea/
